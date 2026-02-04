@@ -1,18 +1,14 @@
 import React, { useState } from 'react';
-import { Mic, MicOff, Power, PowerOff, PanelRightClose, PanelRightOpen, Upload, Settings } from 'lucide-react';
-import { useAssistant } from '../context/AssistantContext';
-import AudioSettingsDropdown from './AudioSettingsDropdown';
+import { Mic, MicOff, Power, PowerOff, PanelRightClose, PanelRightOpen, Upload, Settings, RefreshCw, Square, Monitor } from 'lucide-react';
+import { useConnection, useAudio, useChatActivity } from '../../context/AssistantContext';
+import AudioSettingsDropdown from '../AudioSettings';
+import StatusBadge from './StatusBadge';
 
-export default function TopBar({ chatVisible, onToggleChat, onUploadAvatar }) {
-  const {
-    connectionStatus,
-    statusMessage,
-    isListening,
-    isMuted,
-    startAudio,
-    stopAudio,
-    toggleMute,
-  } = useAssistant();
+export default function TopBar({ chatVisible, onToggleChat, onUploadAvatar, widgetOpen, onToggleWidget }) {
+  const { connectionStatus, statusMessage } = useConnection();
+  const { isListening, isMuted, startAudio, stopAudio, toggleMute } = useAudio();
+  const { isAssistantSpeaking, isIdle, error, interruptDialogue, wakeWordSaid } = useChatActivity();
+  const showReload = connectionStatus !== 'connected' || error;
 
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -27,12 +23,27 @@ export default function TopBar({ chatVisible, onToggleChat, onUploadAvatar }) {
         <span className="text-sm text-zinc-400">
           {connectionStatus === 'connected' ? 'Подключено' : 'Нет связи'}
         </span>
-        {statusMessage && (
-          <span className="text-xs text-zinc-500 truncate max-w-[200px]">{statusMessage}</span>
+        <StatusBadge
+          statusMessage={statusMessage}
+          isListening={isListening}
+          isMuted={isMuted}
+          isAssistantSpeaking={isAssistantSpeaking}
+          isIdle={isIdle}
+          connectionStatus={connectionStatus}
+          wakeWordSaid={wakeWordSaid}
+        />
+        {showReload && (
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="p-2 rounded-lg bg-zinc-700 hover:bg-zinc-600 text-zinc-200 transition-colors"
+            title="Перезагрузить"
+          >
+            <RefreshCw className="w-5 h-5" />
+          </button>
         )}
       </div>
       <div className="flex items-center gap-2">
-        {/* Hide/Show Chat Button */}
         <button
           onClick={onToggleChat}
           className="p-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
@@ -41,7 +52,6 @@ export default function TopBar({ chatVisible, onToggleChat, onUploadAvatar }) {
           {chatVisible ? <PanelRightClose className="w-5 h-5" /> : <PanelRightOpen className="w-5 h-5" />}
         </button>
 
-        {/* Upload Avatar Button */}
         <button
           onClick={onUploadAvatar}
           className="p-2 rounded-lg bg-zinc-700 hover:bg-zinc-600 text-zinc-200 transition-colors"
@@ -50,7 +60,18 @@ export default function TopBar({ chatVisible, onToggleChat, onUploadAvatar }) {
           <Upload className="w-5 h-5" />
         </button>
 
-        {/* Audio Settings Button */}
+        {typeof onToggleWidget === 'function' && (
+          <button
+            onClick={onToggleWidget}
+            className={`p-2 rounded-lg transition-colors ${
+              widgetOpen ? 'bg-emerald-600 text-white' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-200'
+            }`}
+            title={widgetOpen ? 'Закрыть виджет' : 'Виджет на рабочий стол'}
+          >
+            <Monitor className="w-5 h-5" />
+          </button>
+        )}
+
         <div className="relative">
           <button
             onClick={() => setSettingsOpen((o) => !o)}
@@ -61,9 +82,7 @@ export default function TopBar({ chatVisible, onToggleChat, onUploadAvatar }) {
           >
             <Settings className="w-5 h-5" />
           </button>
-          {settingsOpen && (
-            <AudioSettingsDropdown onClose={() => setSettingsOpen(false)} />
-          )}
+          {settingsOpen && <AudioSettingsDropdown onClose={() => setSettingsOpen(false)} />}
         </div>
 
         {!isListening ? (
@@ -76,6 +95,16 @@ export default function TopBar({ chatVisible, onToggleChat, onUploadAvatar }) {
           </button>
         ) : (
           <>
+            {isAssistantSpeaking && (
+              <button
+                type="button"
+                onClick={interruptDialogue}
+                className="p-2 rounded-lg bg-amber-600/80 hover:bg-amber-500 text-white transition-colors"
+                title="Прервать ответ"
+              >
+                <Square className="w-5 h-5" />
+              </button>
+            )}
             <button
               onClick={toggleMute}
               className={`p-2 rounded-lg transition-colors ${

@@ -1,24 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useAssistant } from '../context/AssistantContext';
+import { useAudio } from '../../context/AssistantContext';
+import { STORAGE_KEY_INPUT, STORAGE_KEY_OUTPUT, STORAGE_KEY_NOISE } from '../../constants';
+import { loadStoredDevice } from '../../utils/storage';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-const STORAGE_KEY_INPUT = 'kana_audio_input_device';
-const STORAGE_KEY_OUTPUT = 'kana_audio_output_device';
-const STORAGE_KEY_NOISE = 'kana_noise_suppression';
-
-function loadStoredDevice(key) {
-  try {
-    const v = localStorage.getItem(key);
-    if (!v) return null;
-    const parsed = JSON.parse(v);
-    return typeof parsed === 'object' && parsed !== null ? parsed : { index: null, name: '' };
-  } catch {
-    return null;
-  }
-}
 
 export default function AudioSettingsDropdown({ onClose }) {
-  const { setAudioSettings, isListening, stopAudio, startAudio } = useAssistant();
+  const { setAudioSettings, isListening, stopAudio, startAudio } = useAudio();
   const [inputDevices, setInputDevices] = useState([]);
   const [outputDevices, setOutputDevices] = useState([]);
   const [selectedInputIndex, setSelectedInputIndex] = useState(null);
@@ -32,9 +20,7 @@ export default function AudioSettingsDropdown({ onClose }) {
 
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        onClose();
-      }
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) onClose();
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -56,16 +42,13 @@ export default function AudioSettingsDropdown({ onClose }) {
 
         const storedInput = loadStoredDevice(STORAGE_KEY_INPUT);
         const storedOutput = loadStoredDevice(STORAGE_KEY_OUTPUT);
-
-        const inputIndex = storedInput?.index !== undefined && storedInput?.index !== null ? storedInput.index : null;
-        const outputIndex = storedOutput?.index !== undefined && storedOutput?.index !== null ? storedOutput.index : null;
-
+        const inputIndex = storedInput?.index != null ? storedInput.index : null;
+        const outputIndex = storedOutput?.index != null ? storedOutput.index : null;
         setSelectedInputIndex(inputIndex);
         setSelectedOutputIndex(outputIndex);
 
         const inputDev = inputIndex != null ? inputs.find((d) => d.index === inputIndex) : null;
         const outputDev = outputIndex != null ? outputs.find((d) => d.index === outputIndex) : null;
-
         setAudioSettings((prev) => ({
           ...prev,
           inputDevice: inputDev ? { index: inputDev.index, name: inputDev.name } : { index: null, name: '' },
@@ -82,57 +65,50 @@ export default function AudioSettingsDropdown({ onClose }) {
     loadDevices();
   }, []);
 
-  const handleInputChange = (e) => {
-    const val = e.target.value;
-    if (val === 'default') {
-      setSelectedInputIndex(null);
-      const obj = { index: null, name: '' };
-      localStorage.setItem(STORAGE_KEY_INPUT, JSON.stringify(obj));
-      setAudioSettings((prev) => ({ ...prev, inputDevice: obj }));
-      if (isListening) {
-        stopAudio();
-        setTimeout(() => startAudio({ inputDevice: obj }), 1000);
-      }
-      return;
-    }
-    const index = parseInt(val, 10);
-    if (Number.isNaN(index)) return;
-    const device = inputDevices.find((d) => d.index === index);
-    setSelectedInputIndex(index);
-    const obj = { index, name: device?.name || '' };
-    localStorage.setItem(STORAGE_KEY_INPUT, JSON.stringify(obj));
-    setAudioSettings((prev) => ({ ...prev, inputDevice: obj }));
-    if (isListening) {
-      stopAudio();
-      const outDev = outputDevices.find((d) => d.index === selectedOutputIndex) || outputDevices[0];
-      setTimeout(() => startAudio({ inputDevice: obj, outputDevice: outDev ? { index: outDev.index, name: outDev.name } : undefined }), 1000);
-    }
-  };
+  const handleDeviceChange = (deviceType, val) => {
+    const storageKey = deviceType === 'input' ? STORAGE_KEY_INPUT : STORAGE_KEY_OUTPUT;
+    const devices = deviceType === 'input' ? inputDevices : outputDevices;
+    const otherDevices = deviceType === 'input' ? outputDevices : inputDevices;
+    const otherIndex = deviceType === 'input' ? selectedOutputIndex : selectedInputIndex;
 
-  const handleOutputChange = (e) => {
-    const val = e.target.value;
     if (val === 'default') {
-      setSelectedOutputIndex(null);
       const obj = { index: null, name: '' };
-      localStorage.setItem(STORAGE_KEY_OUTPUT, JSON.stringify(obj));
-      setAudioSettings((prev) => ({ ...prev, outputDevice: obj }));
+      if (deviceType === 'input') setSelectedInputIndex(null);
+      else setSelectedOutputIndex(null);
+      localStorage.setItem(storageKey, JSON.stringify(obj));
+      setAudioSettings((prev) => ({
+        ...prev,
+        [deviceType === 'input' ? 'inputDevice' : 'outputDevice']: obj,
+      }));
       if (isListening) {
         stopAudio();
-        setTimeout(() => startAudio({ outputDevice: obj }), 1000);
+        const otherDev = otherIndex != null ? otherDevices.find((d) => d.index === otherIndex) : otherDevices[0];
+        const payload = deviceType === 'input'
+          ? { inputDevice: obj, outputDevice: otherDev ? { index: otherDev.index, name: otherDev.name } : undefined }
+          : { outputDevice: obj, inputDevice: otherDev ? { index: otherDev.index, name: otherDev.name } : undefined };
+        setTimeout(() => startAudio(payload), 1000);
       }
       return;
     }
+
     const index = parseInt(val, 10);
     if (Number.isNaN(index)) return;
-    const device = outputDevices.find((d) => d.index === index);
-    setSelectedOutputIndex(index);
+    const device = devices.find((d) => d.index === index);
     const obj = { index, name: device?.name || '' };
-    localStorage.setItem(STORAGE_KEY_OUTPUT, JSON.stringify(obj));
-    setAudioSettings((prev) => ({ ...prev, outputDevice: obj }));
+    if (deviceType === 'input') setSelectedInputIndex(index);
+    else setSelectedOutputIndex(index);
+    localStorage.setItem(storageKey, JSON.stringify(obj));
+    setAudioSettings((prev) => ({
+      ...prev,
+      [deviceType === 'input' ? 'inputDevice' : 'outputDevice']: obj,
+    }));
     if (isListening) {
       stopAudio();
-      const inDev = inputDevices.find((d) => d.index === selectedInputIndex) || inputDevices[0];
-      setTimeout(() => startAudio({ outputDevice: obj, inputDevice: inDev ? { index: inDev.index, name: inDev.name } : undefined }), 1000);
+      const otherDev = otherIndex != null ? otherDevices.find((d) => d.index === otherIndex) : otherDevices[0];
+      const payload = deviceType === 'input'
+        ? { inputDevice: obj, outputDevice: otherDev ? { index: otherDev.index, name: otherDev.name } : undefined }
+        : { outputDevice: obj, inputDevice: otherDev ? { index: otherDev.index, name: otherDev.name } : undefined };
+      setTimeout(() => startAudio(payload), 1000);
     }
   };
 
@@ -160,7 +136,7 @@ export default function AudioSettingsDropdown({ onClose }) {
             <label className="block text-xs text-zinc-400 mb-1">Микрофон</label>
             <select
               value={selectedInputIndex === null ? 'default' : String(selectedInputIndex)}
-              onChange={handleInputChange}
+              onChange={(e) => handleDeviceChange('input', e.target.value)}
               className="w-full px-2 py-1.5 rounded bg-zinc-700 border border-zinc-600 text-zinc-100 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
             >
               <option value="default">По умолчанию</option>
@@ -176,7 +152,7 @@ export default function AudioSettingsDropdown({ onClose }) {
             <label className="block text-xs text-zinc-400 mb-1">Динамик</label>
             <select
               value={selectedOutputIndex === null ? 'default' : String(selectedOutputIndex)}
-              onChange={handleOutputChange}
+              onChange={(e) => handleDeviceChange('output', e.target.value)}
               className="w-full px-2 py-1.5 rounded bg-zinc-700 border border-zinc-600 text-zinc-100 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
             >
               <option value="default">По умолчанию</option>

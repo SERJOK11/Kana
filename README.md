@@ -40,21 +40,30 @@ npm install
 
 ## Запуск
 
-1. Запуск всего приложения (Electron сам поднимет бэкенд и Vite):
+1. **Полное приложение** (Electron + Vite; бэкенд нужно запустить отдельно):
 
-```bash
-cd KANA
-npm run dev
-```
+   ```bash
+   cd KANA/backend && python server.py
+   ```
+   В другом терминале:
+   ```bash
+   cd KANA
+   npm run dev
+   ```
 
-2. Либо вручную: в одном терминале — `cd KANA/backend && python server.py`, в другом — `cd KANA/frontend && npm run dev` (только Vite), затем при необходимости Electron: `npm run start`.
+2. **Вручную:** в одном терминале — `cd KANA/backend && python server.py`, в другом — `cd KANA/frontend && npm run dev`, затем при необходимости Electron: `npm run start` из корня KANA.
+
+## Режимы интерфейса
+
+- **Полное приложение** (`npm run dev`, окно Electron) — чат, панель, аватар, настройки. Можно открыть **виджет** (отдельное окно только с аватаром).
+- **Режим виджета** — откройте в браузере или в отдельном окне URL с параметром `?widget=1` (например, `http://localhost:5173/?widget=1`). Отображается только аватар с синхронизацией состояния из основного приложения (если оно запущено).
 
 ## Использование
 
 - Нажмите зелёную кнопку (Power) — запуск KANA и подключение к Gemini.
 - Говорите в микрофон или вводите текст в поле ввода и нажимайте «Отправить».
 - Красная кнопка — остановить KANA. Иконка микрофона — вкл/выкл микрофона (mute).
-- Аватар слева отображает состояние: **Ожидание** / **Слушает** / **Думает** / **Говорит**. Иконка шестерёнки — настройки модели VRM (URL или загрузка файла).
+- Аватар отображает состояние: **Ожидание** / **Слушает** / **Думает** / **Говорит**. Иконка шестерёнки — настройки модели VRM (URL или загрузка файла).
 
 ## Аватар (VRM)
 
@@ -66,29 +75,30 @@ KANA отображается как анимированный VRM-аватар
   ```
   Либо в интерфейсе: шестерёнка рядом с аватаром → ввести URL и нажать «Применить URL», или «Загрузить файл» (.vrm). URL сохраняется в `localStorage`; загруженный файл действует до перезагрузки страницы.
 - При ошибке загрузки показывается сообщение и кнопки «Повторить» и «Сбросить URL».
+- **SpringBone (волосы, аксессуары):** Библиотека @pixiv/three-vrm при каждом кадре вызывает `vrm.update(delta)`, что обновляет вторичную анимацию SpringBone, если она задана в модели. Для «тряски» волос и одежды при движении камеры достаточно использовать VRM-модель, экспортированную с поддержкой SpringBone; отдельная физика не требуется.
 
-## Структура
+## Структура проекта
+
+**Backend**
 
 - `backend/server.py` — FastAPI + Socket.IO, события: `start_audio`, `stop_audio`, `user_input`, `pause_audio`, `resume_audio`.
 - `backend/assistant.py` — цикл Gemini Live (микрофон → модель → ответ аудио + транскрипция).
-- `frontend/src/context/AssistantContext.jsx` — состояние и сокет на фронте; в контексте также `audioLevel` и `isAssistantSpeaking` (для lip-sync аватара).
-- `frontend/src/components/TopBar.jsx`, `Chat.jsx` — панель и чат.
-- `frontend/src/components/AvatarViewer.jsx` — 3D-аватар (Three.js + @pixiv/three-vrm): загрузка VRM, lip-sync по `audioLevel`, idle-анимации, настройки URL/файл, состояния и overlay ошибки.
+
+**Frontend**
+
+- `frontend/src/main.jsx` — точка входа: выбор между полным приложением (`App`) и виджетом (`WidgetApp` по `?widget=1`).
+- `frontend/src/App.jsx` — основной экран: TopBar, Chat, AvatarViewer, синхронизация с виджетом через IPC.
+- `frontend/src/WidgetApp.jsx` — окно виджета: только аватар (AvatarCanvas + AvatarScene), перетаскивание и ресайз.
+- `frontend/src/context/AssistantContext.jsx` — состояние ассистента и сокет; в контексте также `audioLevel` и `isAssistantSpeaking` (для lip-sync аватара).
+- `frontend/src/context/` — AudioContext, ChatActivityContext, ConnectionContext, WidgetAssistantStateContext.
+- `frontend/src/components/TopBar/` — панель (TopBar.jsx, StatusBadge.jsx).
+- `frontend/src/components/Chat/` — чат (Chat.jsx, ChatInput.jsx, MessageList.jsx).
+- `frontend/src/components/AvatarViewer/` — 3D-аватар: AvatarViewer.jsx (обёртка), AvatarScene.jsx (Three.js + @pixiv/three-vrm: VRM, lip-sync, idle-анимации, настройки), AvatarCanvas.jsx (канвас для React Three Fiber).
+- `frontend/src/components/AudioSettings/` — выпадающее меню настроек аудио.
+- `frontend/src/components/WidgetStateSync.jsx` — синхронизация состояния аватара с виджетом по IPC.
+- `frontend/src/api/socket.js` — клиент Socket.IO.
+- `frontend/src/hooks/` — useAudioLevel, useIdleDetection, useSocketHandlers.
+- `frontend/src/constants/` — animations, messages, statusLabels, storageKeys.
+- `frontend/src/utils/` — audioLevel, danceKeywords, parseSimpleMarkdown, storage.
 
 Дальше можно добавлять: жесты, Kasa, веб-агент, проекты — по одному модулю за раз.
-
-
-
-
-1. Добавить кнопу сокрытия чата в таком же стиле как кнопка включения.
-2. При сокрытии чата, можно продолжать говорить с аватаром.
-3. при сокрытии чата, окто с аватаром растягивается на весь экран. 
-4. Аватара можно перемещать, приближать, крутить мышью.
-5. Убрать статус(ожидает, слушает и тд в чат)
-6. Из окна аватара переместить кнопку настроек на уровень с кнопкой включения. Кнопка будет отвечать за загрузку аватара с пк. Кнопка будет с рисунком загрузки. 
-7.  Добавить кнопку настройки, она будет отвечать за выбор устройства ввода и вывода. Так же там будет настройка шамоподавления. 
-8. При нажати кнопки аватар занимает позу action_greeting.bvh 
-8. Во время статуса ожидает аватар занимает позу neutral3 по умолчанию из папки animation и переодически(10-20 секнд) запускает одну из поз (action_crouch.bvh, anger.bvh, annoyance.bvh, confusion.bvh, curiosity.bvh, disappointment.bvh, disapproval.bvh, grief.bvh, laying_idle.bvh, nervousnes3.bvh, reaction_headshot.bvh )
-9. После окончания предложения аватар использует позу pride.bvh
-10. При перемещении у аватара трясуться волосы и одежда
-11. Когда просишь аватара станцевать исполняется одна из поз(dance_1.bvh, dance_2.bvh, dance_backup.bvh, dance_dab.bvh, dance_gangnam_style.bvh , dance_headdrop.bvh , dance_marachinostep.bvh , dance_northern_soul_spin.bvh ,dance_ontop.bvh ,dance_pushback.bvh ,dance_rumba.bvh )

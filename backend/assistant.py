@@ -50,7 +50,8 @@ config = types.LiveConnectConfig(
         "У тебя остроумный и обаятельный характер. "
         "Твой создатель — Serjok, и ты обращаешься к нему как ты. "
         "Отвечая, используй полные и лаконичные предложения "
-        "У тебя весёлый характер."
+        "У тебя весёлый характер. "
+        "Если пользователь просит станцевать (слова: танец, станцуй, потанцуй, пляши, dance и т.п.), ответь только одним словом: Готово."
     ),
     speech_config=types.SpeechConfig(
         voice_config=types.VoiceConfig(
@@ -92,6 +93,8 @@ class AssistantLoop:
         self.session = None
         self.stop_event = asyncio.Event()
         self.audio_stream = None
+        self.is_speaking = False
+        self.interrupt_requested = False
 
         self._last_input_transcription = ""
         self._last_output_transcription = ""
@@ -101,6 +104,30 @@ class AssistantLoop:
 
     def stop(self):
         self.stop_event.set()
+
+    def interrupt(self):
+        """Stop current assistant response: drain audio queue and signal play_audio to skip remainder."""
+        self.interrupt_requested = True
+        n_drained = 0
+        if self.audio_in_queue:
+            while not self.audio_in_queue.empty():
+                try:
+                    self.audio_in_queue.get_nowait()
+                    n_drained += 1
+                except Exception:
+                    break
+            try:
+                self.audio_in_queue.put_nowait(None)
+                sentinel_put = True
+            except asyncio.QueueFull:
+                sentinel_put = False
+        else:
+            sentinel_put = False
+        # #region agent log
+        _f = open(r"c:\ada_v2\KANA\.cursor\debug.log", "a", encoding="utf-8")
+        _f.write('{"location":"assistant.py:interrupt","message":"interrupt()","data":{"n_drained":%d,"sentinel_put":%s},"timestamp":%d,"sessionId":"debug-session","hypothesisId":"stop"}\n' % (n_drained, str(sentinel_put).lower(), int(time.time()*1000)))
+        _f.close()
+        # #endregion
 
     async def send_realtime(self):
         try:
@@ -144,14 +171,14 @@ class AssistantLoop:
 
         kwargs = {"exception_on_overflow": False} if __debug__ else {}
         while True:
-            if self.paused:
-                await asyncio.sleep(0.1)
+            if self.paused or self.is_speaking:
+                await asyncio.sleep(0.05)
                 continue
             try:
                 if not self.audio_stream:
                     break
                 data = await asyncio.to_thread(self.audio_stream.read, CHUNK_SIZE, **kwargs)
-                if self.out_queue:
+                if self.out_queue and not self.is_speaking:
                     try:
                         await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
                     except asyncio.QueueFull:
@@ -174,9 +201,15 @@ class AssistantLoop:
 
         while True:
             try:
+                self.interrupt_requested = False
                 turn = self.session.receive()
+                self._last_input_transcription = ""
+                self._last_output_transcription = ""
                 async for response in turn:
+                    if self.interrupt_requested:
+                        break
                     if response.data:
+                        self.is_speaking = True
                         self.audio_in_queue.put_nowait(response.data)
 
                     if response.server_content:
@@ -199,7 +232,11 @@ class AssistantLoop:
                         pass  # MVP: игнорируем инструменты
 
                 while not self.audio_in_queue.empty():
-                    self.audio_in_queue.get_nowait()
+                    try:
+                        self.audio_in_queue.get_nowait()
+                    except Exception:
+                        break
+                self.is_speaking = False
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -253,6 +290,14 @@ class AssistantLoop:
             while True:
                 try:
                     bytestream = await self.audio_in_queue.get()
+                    if bytestream is None:
+                        # #region agent log
+                        _f = open(r"c:\ada_v2\KANA\.cursor\debug.log", "a", encoding="utf-8")
+                        _f.write('{"location":"assistant.py:play_audio","message":"got None sentinel","data":{},"timestamp":%d,"sessionId":"debug-session","hypothesisId":"stop"}\n' % int(time.time()*1000))
+                        _f.close()
+                        # #endregion
+                        self.interrupt_requested = False
+                        continue
                     if self.on_audio_data:
                         self.on_audio_data(bytestream)
                     if stream:

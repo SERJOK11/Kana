@@ -228,6 +228,18 @@ async def user_input(sid, data):
 
 
 @sio.event
+async def interrupt_dialogue(sid, data=None):
+    global audio_loop
+    # #region agent log
+    _log = open(r"c:\ada_v2\KANA\.cursor\debug.log", "a", encoding="utf-8")
+    _log.write('{"location":"server.py:interrupt_dialogue","message":"interrupt_dialogue","data":{"has_audio_loop":' + str(audio_loop is not None).lower() + '},"timestamp":' + str(int(__import__("time").time()*1000)) + ',"sessionId":"debug-session","hypothesisId":"stop"}\n')
+    _log.close()
+    # #endregion
+    if audio_loop:
+        audio_loop.interrupt()
+
+
+@sio.event
 async def shutdown(sid, data=None):
     global audio_loop, loop_task
     if audio_loop:
